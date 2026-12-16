@@ -1,0 +1,33 @@
+export function prismaAdapter(prisma) {
+  return {
+    findUserByEmail: (email) => prisma.user.findUnique({ where: { email } }),
+    async createUser(data) {
+      try {
+        await prisma.user.create({ data });
+        return true;
+      } catch (error) {
+        if (error.code === "P2002") return false; // email sudah ada
+        throw error;
+      }
+    },
+    async markVerified(email) {
+      const { count } = await prisma.user.updateMany({
+        where: { email },
+        data: { emailVerified: new Date() },
+      });
+      return count > 0;
+    },
+    replaceToken: (identifier, token, expires) =>
+      prisma.$transaction([
+        prisma.verificationToken.deleteMany({ where: { identifier } }),
+        prisma.verificationToken.create({ data: { identifier, token, expires } }),
+      ]),
+    findToken: (token) => prisma.verificationToken.findUnique({ where: { token } }),
+    findTokenByEmail: (identifier) =>
+      prisma.verificationToken.findFirst({ where: { identifier } }),
+    async consumeToken(token) {
+      const { count } = await prisma.verificationToken.deleteMany({ where: { token } });
+      return count === 1;
+    },
+  };
+}
