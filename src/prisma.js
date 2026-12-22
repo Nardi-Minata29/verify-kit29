@@ -24,7 +24,10 @@ export function prismaAdapter(prisma) {
       ]),
     findToken: (token) => prisma.verificationToken.findUnique({ where: { token } }),
     findTokenByEmail: (identifier) =>
-      prisma.verificationToken.findFirst({ where: { identifier } }),
+      prisma.verificationToken.findFirst({
+        where: { identifier },
+        orderBy: { expires: "desc" },
+      }),
     async consumeToken(token) {
       const { count } = await prisma.verificationToken.deleteMany({ where: { token } });
       return count === 1;

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createEmailVerification } from "../src/index.js";
+import { prismaAdapter } from "../src/prisma.js";
 
 function setup(options = {}) {
   const users = new Map(), tokens = new Map(), mails = [];
@@ -72,4 +73,50 @@ test("verify() mempertahankan query parameter bawaan pada redirectPath", async (
 
   const errRes = await kit.verify(new Request("http://localhost:3000/api/verify"));
   assert.equal(errRes.headers.get("location"), "http://localhost:3000/login?from=app&error=missing_token");
+});
+
+test("verify() dan resend() mendukung expires bertipe ISO string dan timestamp", async () => {
+  for (const formatExpires of [(d) => d.toISOString(), (d) => d.getTime()]) {
+    const users = new Map(), tokens = new Map(), mails = [];
+    const adapter = {
+      findUserByEmail: async (e) => users.get(e),
+      createUser: async (u) => (users.set(u.email, u), true),
+      markVerified: async (e) => (users.get(e).emailVerified = new Date(), true),
+      replaceToken: async (identifier, token, expires) =>
+        tokens.set(token, { identifier, expires: formatExpires(expires) }),
+      findToken: async (t) => tokens.get(t),
+      findTokenByEmail: async (e) => [...tokens.values()].find((t) => t.identifier === e),
+      consumeToken: async (t) => tokens.delete(t),
+    };
+    const kit = createEmailVerification({
+      adapter,
+      baseUrl: "http://localhost:3000",
+      sendEmail: async (m) => mails.push(m),
+    });
+
+    await kit.register(post(account));
+    await kit.resend(post({ email: "a@mail.com" }));
+    assert.equal(mails.length, 1);
+
+    const res = await kit.verify(new Request(mails[0].url));
+    assert.match(res.headers.get("location"), /success=verified/);
+  }
+});
+
+test("prismaAdapter.findTokenByEmail mengurutkan berdasarkan expires desc", async () => {
+  let receivedArgs;
+  const mockPrisma = {
+    verificationToken: {
+      findFirst: async (args) => {
+        receivedArgs = args;
+        return null;
+      },
+    },
+  };
+  const adapter = prismaAdapter(mockPrisma);
+  await adapter.findTokenByEmail("a@mail.com");
+  assert.deepEqual(receivedArgs, {
+    where: { identifier: "a@mail.com" },
+    orderBy: { expires: "desc" },
+  });
 });
