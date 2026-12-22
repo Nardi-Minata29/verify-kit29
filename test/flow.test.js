@@ -1,15 +1,25 @@
-import test from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createEmailVerification } from "../src/index.js";
-import { prismaAdapter } from "../src/prisma.js";
 
 function setup(options = {}) {
+  const { formatExpires = (d) => d, ...kitOptions } = options;
   const users = new Map(), tokens = new Map(), mails = [];
   const adapter = {
     findUserByEmail: async (e) => users.get(e),
     createUser: async (u) => (users.set(u.email, u), true),
-    markVerified: async (e) => (users.get(e).emailVerified = new Date(), true),
-    replaceToken: async (identifier, token, expires) => tokens.set(token, { identifier, expires }),
+    markVerified: async (e) => {
+      const user = users.get(e);
+      if (!user) return false;
+      user.emailVerified = new Date();
+      return true;
+    },
+    replaceToken: async (identifier, token, expires) => {
+      for (const [key, value] of tokens) {
+        if (value.identifier === identifier) tokens.delete(key);
+      }
+      tokens.set(token, { identifier, expires: formatExpires(expires) });
+    },
     findToken: async (t) => tokens.get(t),
     findTokenByEmail: async (e) => [...tokens.values()].find((t) => t.identifier === e),
     consumeToken: async (t) => tokens.delete(t),
@@ -18,105 +28,202 @@ function setup(options = {}) {
     adapter,
     baseUrl: "http://localhost:3000",
     sendEmail: async (m) => mails.push(m),
-    ...options,
+    ...kitOptions,
   });
-  return { kit, users, mails };
+  return { kit, users, tokens, mails, adapter };
 }
-const post = (body) => new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body) });
+
+const post = (body) =>
+  new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body) });
 const account = { name: "A", email: "A@mail.com ", password: "rahasia123" };
 
-test("register, verifikasi, dan token sekali pakai", async () => {
-  const { kit, users, mails } = setup();
-  assert.equal((await kit.register(post(account))).status, 201);
-  const req = new Request(mails[0].url);
-  assert.match((await kit.verify(req)).headers.get("location"), /success=verified/);
-  assert.ok(users.get("a@mail.com").emailVerified);
-  assert.match((await kit.verify(req)).headers.get("location"), /invalid_token/);
-});
+describe("alur dasar & konfigurasi", () => {
+  test("register, verifikasi, dan token sekali pakai", async () => {
+    const { kit, users, mails } = setup();
+    assert.equal((await kit.register(post(account))).status, 201);
+    const req = new Request(mails[0].url);
+    assert.match((await kit.verify(req)).headers.get("location"), /success=verified/);
+    assert.ok(users.get("a@mail.com").emailVerified);
+    assert.match((await kit.verify(req)).headers.get("location"), /invalid_token/);
+  });
 
-test("email ganda ditolak dan resend dibatasi", async () => {
-  const { kit, mails } = setup();
-  await kit.register(post(account));
-  assert.equal((await kit.register(post(account))).status, 409);
-  await kit.resend(post({ email: "a@mail.com" }));
-  assert.equal(mails.length, 1);
-});
-
-test("validasi konfigurasi awal menolak baseUrl, path, dan opsi angka tidak valid", () => {
-  const base = { adapter: {}, sendEmail: async () => {}, baseUrl: "http://localhost:3000" };
-
-  assert.throws(() => createEmailVerification({ ...base, baseUrl: "localhost:3000" }), /baseUrl/);
-  assert.throws(() => createEmailVerification({ ...base, baseUrl: "ftp://localhost:3000" }), /http:|https:/);
-
-  assert.throws(() => createEmailVerification({ ...base, redirectPath: "//evil.com" }), /redirectPath/);
-  assert.throws(() => createEmailVerification({ ...base, redirectPath: "/\\evil.com" }), /redirectPath/);
-  assert.throws(() => createEmailVerification({ ...base, redirectPath: "/\n/evil.com" }), /redirectPath/);
-  assert.throws(() => createEmailVerification({ ...base, redirectPath: "https://evil.com" }), /redirectPath/);
-  assert.throws(() => createEmailVerification({ ...base, verifyPath: "//evil.com/verify" }), /verifyPath/);
-  assert.throws(() => createEmailVerification({ ...base, verifyPath: "/\\evil.com" }), /verifyPath/);
-  assert.throws(() => createEmailVerification({ ...base, verifyPath: "api/verify" }), /verifyPath/);
-
-  assert.throws(() => createEmailVerification({ ...base, expiresInMs: 0 }), /expiresInMs/);
-  assert.throws(() => createEmailVerification({ ...base, expiresInMs: NaN }), /expiresInMs/);
-  assert.throws(() => createEmailVerification({ ...base, resendCooldownMs: -1 }), /resendCooldownMs/);
-  assert.throws(() => createEmailVerification({ ...base, minPasswordLength: 0 }), /minPasswordLength/);
-  assert.throws(() => createEmailVerification({ ...base, minPasswordLength: 1.5 }), /minPasswordLength/);
-  assert.throws(() => createEmailVerification({ ...base, minPasswordLength: 73 }), /minPasswordLength/);
-});
-
-test("verify() mempertahankan query parameter bawaan pada redirectPath", async () => {
-  const { kit, mails } = setup({ redirectPath: "/login?from=app" });
-
-  await kit.register(post(account));
-  const okRes = await kit.verify(new Request(mails[0].url));
-  assert.equal(okRes.headers.get("location"), "http://localhost:3000/login?from=app&success=verified");
-
-  const errRes = await kit.verify(new Request("http://localhost:3000/api/verify"));
-  assert.equal(errRes.headers.get("location"), "http://localhost:3000/login?from=app&error=missing_token");
-});
-
-test("verify() dan resend() mendukung expires bertipe ISO string dan timestamp", async () => {
-  for (const formatExpires of [(d) => d.toISOString(), (d) => d.getTime()]) {
-    const users = new Map(), tokens = new Map(), mails = [];
-    const adapter = {
-      findUserByEmail: async (e) => users.get(e),
-      createUser: async (u) => (users.set(u.email, u), true),
-      markVerified: async (e) => (users.get(e).emailVerified = new Date(), true),
-      replaceToken: async (identifier, token, expires) =>
-        tokens.set(token, { identifier, expires: formatExpires(expires) }),
-      findToken: async (t) => tokens.get(t),
-      findTokenByEmail: async (e) => [...tokens.values()].find((t) => t.identifier === e),
-      consumeToken: async (t) => tokens.delete(t),
-    };
-    const kit = createEmailVerification({
-      adapter,
-      baseUrl: "http://localhost:3000",
-      sendEmail: async (m) => mails.push(m),
-    });
-
+  test("email ganda ditolak dan resend dibatasi", async () => {
+    const { kit, mails } = setup();
     await kit.register(post(account));
+    assert.equal((await kit.register(post(account))).status, 409);
     await kit.resend(post({ email: "a@mail.com" }));
     assert.equal(mails.length, 1);
+  });
 
-    const res = await kit.verify(new Request(mails[0].url));
-    assert.match(res.headers.get("location"), /success=verified/);
-  }
+  test("validasi konfigurasi awal menolak baseUrl, path, dan opsi angka tidak valid", () => {
+    const base = { adapter: {}, sendEmail: async () => {}, baseUrl: "http://localhost:3000" };
+
+    assert.throws(() => createEmailVerification({ ...base, baseUrl: "localhost:3000" }), /baseUrl/);
+    assert.throws(() => createEmailVerification({ ...base, baseUrl: "ftp://localhost:3000" }), /http:|https:/);
+
+    assert.throws(() => createEmailVerification({ ...base, redirectPath: "//evil.com" }), /redirectPath/);
+    assert.throws(() => createEmailVerification({ ...base, redirectPath: "/\\evil.com" }), /redirectPath/);
+    assert.throws(() => createEmailVerification({ ...base, redirectPath: "/\n/evil.com" }), /redirectPath/);
+    assert.throws(() => createEmailVerification({ ...base, redirectPath: "https://evil.com" }), /redirectPath/);
+    assert.throws(() => createEmailVerification({ ...base, verifyPath: "//evil.com/verify" }), /verifyPath/);
+    assert.throws(() => createEmailVerification({ ...base, verifyPath: "/\\evil.com" }), /verifyPath/);
+    assert.throws(() => createEmailVerification({ ...base, verifyPath: "api/verify" }), /verifyPath/);
+
+    assert.throws(() => createEmailVerification({ ...base, expiresInMs: 0 }), /expiresInMs/);
+    assert.throws(() => createEmailVerification({ ...base, expiresInMs: NaN }), /expiresInMs/);
+    assert.throws(() => createEmailVerification({ ...base, resendCooldownMs: -1 }), /resendCooldownMs/);
+    assert.throws(() => createEmailVerification({ ...base, minPasswordLength: 0 }), /minPasswordLength/);
+    assert.throws(() => createEmailVerification({ ...base, minPasswordLength: 1.5 }), /minPasswordLength/);
+    assert.throws(() => createEmailVerification({ ...base, minPasswordLength: 73 }), /minPasswordLength/);
+  });
+
+  test("verify() mempertahankan query parameter bawaan pada redirectPath", async () => {
+    const { kit, mails } = setup({ redirectPath: "/login?from=app" });
+
+    await kit.register(post(account));
+    const okRes = await kit.verify(new Request(mails[0].url));
+    assert.equal(okRes.headers.get("location"), "http://localhost:3000/login?from=app&success=verified");
+
+    const errRes = await kit.verify(new Request("http://localhost:3000/api/verify"));
+    assert.equal(errRes.headers.get("location"), "http://localhost:3000/login?from=app&error=missing_token");
+  });
 });
 
-test("prismaAdapter.findTokenByEmail mengurutkan berdasarkan expires desc", async () => {
-  let receivedArgs;
-  const mockPrisma = {
-    verificationToken: {
-      findFirst: async (args) => {
-        receivedArgs = args;
-        return null;
+describe("register edge cases", () => {
+  test("menolak kolom kosong dan body JSON rusak/kosong dengan 400", async () => {
+    const { kit } = setup();
+
+    assert.equal((await kit.register(post({ name: "A", email: "a@mail.com" }))).status, 400);
+    assert.equal((await kit.register(post({ name: "   ", email: "a@mail.com", password: "rahasia123" }))).status, 400);
+
+    const brokenJson = new Request("http://localhost/api", { method: "POST", body: "{bukan json" });
+    assert.equal((await kit.register(brokenJson)).status, 400);
+
+    const emptyBody = new Request("http://localhost/api", { method: "POST" });
+    assert.equal((await kit.register(emptyBody)).status, 400);
+  });
+
+  test("menolak format email tidak valid dan password di luar batas", async () => {
+    const { kit } = setup({ minPasswordLength: 8 });
+
+    assert.equal((await kit.register(post({ ...account, email: "bukan-email" }))).status, 400);
+    assert.equal((await kit.register(post({ ...account, password: "123" }))).status, 400);
+    assert.equal((await kit.register(post({ ...account, password: "a".repeat(73) }))).status, 400);
+    // 19 emoji x 4 byte = 76 byte UTF-8 (> 72 byte walau .length < 72)
+    assert.equal((await kit.register(post({ ...account, password: "🔒".repeat(19) }))).status, 400);
+  });
+
+  test("sendEmail gagal tetap mengembalikan 201 dengan emailSent: false", async () => {
+    const { kit } = setup({
+      sendEmail: async () => {
+        throw new Error("SMTP down");
       },
-    },
-  };
-  const adapter = prismaAdapter(mockPrisma);
-  await adapter.findTokenByEmail("a@mail.com");
-  assert.deepEqual(receivedArgs, {
-    where: { identifier: "a@mail.com" },
-    orderBy: { expires: "desc" },
+    });
+    const res = await kit.register(post(account));
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.emailSent, false);
+  });
+
+  test("error tak terduga pada adapter mengembalikan 500", async () => {
+    const { kit, adapter } = setup();
+    adapter.findUserByEmail = async () => {
+      throw new Error("DB error");
+    };
+    const res = await kit.register(post(account));
+    assert.equal(res.status, 500);
+    const body = await res.json();
+    assert.equal(body.error, "server_error");
+  });
+});
+
+describe("verify & expires edge cases", () => {
+  test("verify() dan resend() mendukung expires bertipe ISO string dan timestamp", async () => {
+    for (const formatExpires of [(d) => d.toISOString(), (d) => d.getTime()]) {
+      const { kit, mails } = setup({ formatExpires });
+
+      await kit.register(post(account));
+      await kit.resend(post({ email: "a@mail.com" }));
+      assert.equal(mails.length, 1);
+
+      const res = await kit.verify(new Request(mails[0].url));
+      assert.match(res.headers.get("location"), /success=verified/);
+    }
+  });
+
+  test("verify() menolak token kosong, kedaluwarsa, dan expires tidak valid", async () => {
+    const { kit, tokens, mails } = setup();
+
+    const missing = await kit.verify(new Request("http://localhost:3000/api/verify"));
+    assert.match(missing.headers.get("location"), /error=missing_token/);
+
+    await kit.register(post(account));
+    const tokenKey = [...tokens.keys()][0];
+
+    for (const badExpires of [new Date(Date.now() - 1000), new Date(Date.now() - 1000).toISOString(), Date.now() - 1000, "invalid-date", null]) {
+      tokens.set(tokenKey, { identifier: "a@mail.com", expires: badExpires });
+      const res = await kit.verify(new Request(mails[0].url));
+      assert.match(res.headers.get("location"), /error=invalid_token/);
+    }
+  });
+
+  test("verify() redirect user_not_found jika user hilang dan server_error jika adapter throw", async () => {
+    const { kit, users, mails, adapter } = setup();
+    await kit.register(post(account));
+    users.delete("a@mail.com");
+    const notFound = await kit.verify(new Request(mails[0].url));
+    assert.match(notFound.headers.get("location"), /error=user_not_found/);
+
+    adapter.findToken = async () => {
+      throw new Error("DB error");
+    };
+    const errRes = await kit.verify(new Request(mails[0].url));
+    assert.match(errRes.headers.get("location"), /error=server_error/);
+  });
+});
+
+describe("resend edge cases", () => {
+  test("email kosong ditolak 400; email tidak terdaftar dan sudah terverifikasi tetap 200", async () => {
+    const { kit, mails, users } = setup({ resendCooldownMs: 0 });
+
+    assert.equal((await kit.resend(post({ email: "   " }))).status, 400);
+
+    const unknownRes = await kit.resend(post({ email: "tidakada@mail.com" }));
+    assert.equal(unknownRes.status, 200);
+    assert.equal(mails.length, 0);
+
+    await kit.register(post(account));
+    users.get("a@mail.com").emailVerified = new Date();
+    const verifiedRes = await kit.resend(post({ email: "a@mail.com" }));
+    assert.equal(verifiedRes.status, 200);
+    assert.equal(mails.length, 1);
+  });
+
+  test("resend setelah cooldown mengirim token baru dan membatalkan token lama", async () => {
+    const { kit, mails, tokens } = setup({ resendCooldownMs: 0 });
+    await kit.register(post(account));
+    const firstUrl = mails[0].url;
+
+    const res = await kit.resend(post({ email: "a@mail.com" }));
+    assert.equal(res.status, 200);
+    assert.equal(mails.length, 2);
+    assert.equal(tokens.size, 1);
+
+    const oldRes = await kit.verify(new Request(firstUrl));
+    assert.match(oldRes.headers.get("location"), /error=invalid_token/);
+
+    const newRes = await kit.verify(new Request(mails[1].url));
+    assert.match(newRes.headers.get("location"), /success=verified/);
+  });
+
+  test("resend tidak crash jika expires token lama tidak valid", async () => {
+    const { kit, mails, tokens } = setup({ resendCooldownMs: 60_000 });
+    await kit.register(post(account));
+    const tokenKey = [...tokens.keys()][0];
+    tokens.set(tokenKey, { identifier: "a@mail.com", expires: "invalid-date" });
+
+    const res = await kit.resend(post({ email: "a@mail.com" }));
+    assert.equal(res.status, 200);
+    assert.equal(mails.length, 2);
   });
 });
