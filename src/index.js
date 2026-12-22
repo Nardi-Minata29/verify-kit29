@@ -3,6 +3,12 @@ import { createHash, randomBytes } from "node:crypto";
 
 const hashToken = (t) => createHash("sha256").update(t).digest("hex");
 const isFilled = (v) => typeof v === "string" && v.trim().length > 0;
+const toTimestamp = (value) => {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "number") return Number.isFinite(value) ? value : NaN;
+  if (typeof value === "string" && value.trim().length > 0) return new Date(value).getTime();
+  return NaN;
+};
 const json = (body, status) => Response.json(body, { status });
 const serverError = () =>
   json({ error: "server_error", message: "Terjadi kesalahan, coba lagi nanti." }, 500);
@@ -118,7 +124,10 @@ export function createEmailVerification({
 
       const hashed = hashToken(token);
       const record = await adapter.findToken(hashed);
-      if (!record || record.expires < new Date()) return redirect("error", "invalid_token");
+      const expiresAt = record ? toTimestamp(record.expires) : NaN;
+      if (!record || Number.isNaN(expiresAt) || expiresAt < Date.now()) {
+        return redirect("error", "invalid_token");
+      }
 
       // false berarti token sudah dipakai request lain
       if (!(await adapter.consumeToken(hashed))) return redirect("error", "invalid_token");
@@ -145,7 +154,8 @@ export function createEmailVerification({
       if (!user || user.emailVerified) return reply();
 
       const last = await adapter.findTokenByEmail(cleanEmail);
-      const sentAt = last ? last.expires.getTime() - expiresInMs : 0;
+      const lastExpiresAt = last ? toTimestamp(last.expires) : NaN;
+      const sentAt = Number.isNaN(lastExpiresAt) ? 0 : lastExpiresAt - expiresInMs;
       if (Date.now() - sentAt >= resendCooldownMs) await issueToken(cleanEmail);
       return reply();
     } catch (error) {
