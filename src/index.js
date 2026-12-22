@@ -24,6 +24,41 @@ export function createEmailVerification({
     throw new Error("verify-kit: adapter, sendEmail, dan baseUrl wajib diisi");
   }
 
+  let parsedBaseUrl;
+  try {
+    parsedBaseUrl = new URL(baseUrl);
+  } catch {
+    throw new Error("verify-kit: baseUrl harus berupa URL yang valid");
+  }
+  if (parsedBaseUrl.protocol !== "http:" && parsedBaseUrl.protocol !== "https:") {
+    throw new Error("verify-kit: baseUrl harus menggunakan protokol http: atau https:");
+  }
+
+  for (const [name, path] of [["verifyPath", verifyPath], ["redirectPath", redirectPath]]) {
+    if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+      throw new Error(`verify-kit: ${name} harus berupa path relatif yang diawali '/' dan tidak diawali '//'`);
+    }
+    let resolved;
+    try {
+      resolved = new URL(path, parsedBaseUrl);
+    } catch {
+      throw new Error(`verify-kit: ${name} tidak valid`);
+    }
+    if (resolved.origin !== parsedBaseUrl.origin) {
+      throw new Error(`verify-kit: ${name} tidak boleh mengarah ke domain eksternal`);
+    }
+  }
+
+  if (!Number.isFinite(expiresInMs) || expiresInMs <= 0) {
+    throw new Error("verify-kit: expiresInMs harus berupa angka lebih dari 0");
+  }
+  if (!Number.isFinite(resendCooldownMs) || resendCooldownMs < 0) {
+    throw new Error("verify-kit: resendCooldownMs harus berupa angka >= 0");
+  }
+  if (!Number.isInteger(minPasswordLength) || minPasswordLength < 1 || minPasswordLength > 72) {
+    throw new Error("verify-kit: minPasswordLength harus berupa bilangan bulat antara 1 dan 72");
+  }
+
   async function issueToken(email) {
     const token = randomBytes(32).toString("hex");
     await adapter.replaceToken(email, hashToken(token), new Date(Date.now() + expiresInMs));
@@ -72,24 +107,27 @@ export function createEmailVerification({
   }
 
   async function verify(request) {
-    const redirect = (query) =>
-      Response.redirect(new URL(`${redirectPath}?${query}`, baseUrl), 302);
+    const redirect = (key, value) => {
+      const url = new URL(redirectPath, baseUrl);
+      url.searchParams.set(key, value);
+      return Response.redirect(url, 302);
+    };
     try {
       const token = new URL(request.url).searchParams.get("token");
-      if (!token) return redirect("error=missing_token");
+      if (!token) return redirect("error", "missing_token");
 
       const hashed = hashToken(token);
       const record = await adapter.findToken(hashed);
-      if (!record || record.expires < new Date()) return redirect("error=invalid_token");
+      if (!record || record.expires < new Date()) return redirect("error", "invalid_token");
 
       // false berarti token sudah dipakai request lain
-      if (!(await adapter.consumeToken(hashed))) return redirect("error=invalid_token");
-      if (!(await adapter.markVerified(record.identifier))) return redirect("error=user_not_found");
+      if (!(await adapter.consumeToken(hashed))) return redirect("error", "invalid_token");
+      if (!(await adapter.markVerified(record.identifier))) return redirect("error", "user_not_found");
 
-      return redirect("success=verified");
+      return redirect("success", "verified");
     } catch (error) {
       console.error("verify-kit: verify", error);
-      return redirect("error=server_error");
+      return redirect("error", "server_error");
     }
   }
 
