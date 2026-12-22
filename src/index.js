@@ -35,8 +35,17 @@ export function createEmailVerification({
   }
 
   for (const [name, path] of [["verifyPath", verifyPath], ["redirectPath", redirectPath]]) {
-    if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//")) {
+    if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
       throw new Error(`verify-kit: ${name} harus berupa path relatif yang diawali '/' dan tidak diawali '//'`);
+    }
+    let resolved;
+    try {
+      resolved = new URL(path, parsedBaseUrl);
+    } catch {
+      throw new Error(`verify-kit: ${name} tidak valid`);
+    }
+    if (resolved.origin !== parsedBaseUrl.origin) {
+      throw new Error(`verify-kit: ${name} tidak boleh mengarah ke domain eksternal`);
     }
   }
 
@@ -46,8 +55,8 @@ export function createEmailVerification({
   if (!Number.isFinite(resendCooldownMs) || resendCooldownMs < 0) {
     throw new Error("verify-kit: resendCooldownMs harus berupa angka >= 0");
   }
-  if (!Number.isFinite(minPasswordLength) || minPasswordLength < 1) {
-    throw new Error("verify-kit: minPasswordLength harus berupa angka >= 1");
+  if (!Number.isInteger(minPasswordLength) || minPasswordLength < 1 || minPasswordLength > 72) {
+    throw new Error("verify-kit: minPasswordLength harus berupa bilangan bulat antara 1 dan 72");
   }
 
   async function issueToken(email) {
