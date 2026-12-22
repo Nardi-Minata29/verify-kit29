@@ -35,3 +35,46 @@ test("email ganda ditolak dan resend dibatasi", async () => {
   await kit.resend(post({ email: "a@mail.com" }));
   assert.equal(mails.length, 1);
 });
+
+test("validasi konfigurasi awal menolak baseUrl, path, dan opsi angka tidak valid", () => {
+  const base = { adapter: {}, sendEmail: async () => {}, baseUrl: "http://localhost:3000" };
+
+  assert.throws(() => createEmailVerification({ ...base, baseUrl: "localhost:3000" }), /baseUrl/);
+  assert.throws(() => createEmailVerification({ ...base, baseUrl: "ftp://localhost:3000" }), /http:|https:/);
+
+  assert.throws(() => createEmailVerification({ ...base, redirectPath: "//evil.com" }), /redirectPath/);
+  assert.throws(() => createEmailVerification({ ...base, redirectPath: "https://evil.com" }), /redirectPath/);
+  assert.throws(() => createEmailVerification({ ...base, verifyPath: "//evil.com/verify" }), /verifyPath/);
+  assert.throws(() => createEmailVerification({ ...base, verifyPath: "api/verify" }), /verifyPath/);
+
+  assert.throws(() => createEmailVerification({ ...base, expiresInMs: 0 }), /expiresInMs/);
+  assert.throws(() => createEmailVerification({ ...base, expiresInMs: NaN }), /expiresInMs/);
+  assert.throws(() => createEmailVerification({ ...base, resendCooldownMs: -1 }), /resendCooldownMs/);
+  assert.throws(() => createEmailVerification({ ...base, minPasswordLength: 0 }), /minPasswordLength/);
+});
+
+test("verify() mempertahankan query parameter bawaan pada redirectPath", async () => {
+  const users = new Map(), tokens = new Map(), mails = [];
+  const adapter = {
+    findUserByEmail: async (e) => users.get(e),
+    createUser: async (u) => (users.set(u.email, u), true),
+    markVerified: async (e) => (users.get(e).emailVerified = new Date(), true),
+    replaceToken: async (identifier, token, expires) => tokens.set(token, { identifier, expires }),
+    findToken: async (t) => tokens.get(t),
+    findTokenByEmail: async (e) => [...tokens.values()].find((t) => t.identifier === e),
+    consumeToken: async (t) => tokens.delete(t),
+  };
+  const kit = createEmailVerification({
+    adapter,
+    baseUrl: "http://localhost:3000",
+    redirectPath: "/login?from=app",
+    sendEmail: async (m) => mails.push(m),
+  });
+
+  await kit.register(post(account));
+  const okRes = await kit.verify(new Request(mails[0].url));
+  assert.equal(okRes.headers.get("location"), "http://localhost:3000/login?from=app&success=verified");
+
+  const errRes = await kit.verify(new Request("http://localhost:3000/api/verify"));
+  assert.equal(errRes.headers.get("location"), "http://localhost:3000/login?from=app&error=missing_token");
+});
