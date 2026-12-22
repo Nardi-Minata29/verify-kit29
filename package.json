@@ -10,6 +10,7 @@
   },
   "files": ["src"],
   "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" },
   "peerDependencies": { "bcryptjs": ">=2" },
   "devDependencies": { "bcryptjs": "^2.4.3" },
   "license": "MIT"
