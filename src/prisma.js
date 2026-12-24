@@ -1,4 +1,8 @@
 export function prismaAdapter(prisma) {
+  if (!prisma || !prisma.user || !prisma.verificationToken || typeof prisma.$transaction !== "function") {
+    throw new Error("verify-kit: instance prisma tidak valid");
+  }
+
   return {
     findUserByEmail: (email) => prisma.user.findUnique({ where: { email } }),
     async createUser(data) {
@@ -6,7 +10,7 @@ export function prismaAdapter(prisma) {
         await prisma.user.create({ data });
         return true;
       } catch (error) {
-        if (error.code === "P2002") return false; // email sudah ada
+        if (error?.code === "P2002") return false; // email sudah ada
         throw error;
       }
     },

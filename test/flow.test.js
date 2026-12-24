@@ -56,7 +56,26 @@ describe("alur dasar & konfigurasi", () => {
   });
 
   test("validasi konfigurasi awal menolak baseUrl, path, dan opsi angka tidak valid", () => {
-    const base = { adapter: {}, sendEmail: async () => {}, baseUrl: "http://localhost:3000" };
+    const stubAdapter = {
+      findUserByEmail: async () => null,
+      createUser: async () => true,
+      markVerified: async () => true,
+      replaceToken: async () => {},
+      findToken: async () => null,
+      findTokenByEmail: async () => null,
+      consumeToken: async () => true,
+    };
+    const base = { adapter: stubAdapter, sendEmail: async () => {}, baseUrl: "http://localhost:3000" };
+
+    assert.throws(() => createEmailVerification(), /verify-kit:/);
+    assert.throws(() => createEmailVerification(null), /verify-kit:/);
+    assert.throws(() => createEmailVerification({ ...base, sendEmail: "bukan-fungsi" }), /sendEmail/);
+
+    for (const method of Object.keys(stubAdapter)) {
+      const incompleteAdapter = { ...stubAdapter };
+      delete incompleteAdapter[method];
+      assert.throws(() => createEmailVerification({ ...base, adapter: incompleteAdapter }), new RegExp(method));
+    }
 
     assert.throws(() => createEmailVerification({ ...base, baseUrl: "localhost:3000" }), /baseUrl/);
     assert.throws(() => createEmailVerification({ ...base, baseUrl: "ftp://localhost:3000" }), /http:|https:/);

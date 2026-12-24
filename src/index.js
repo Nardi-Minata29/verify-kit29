@@ -16,18 +16,41 @@ const readBody = async (req) => {
   try { return (await req.json()) ?? {}; } catch { return {}; }
 };
 
-export function createEmailVerification({
-  adapter,
-  sendEmail,
-  baseUrl,
-  verifyPath = "/api/verify",
-  redirectPath = "/login",
-  expiresInMs = 60 * 60 * 1000,
-  resendCooldownMs = 60 * 1000,
-  minPasswordLength = 8,
-}) {
+const REQUIRED_ADAPTER_METHODS = [
+  "findUserByEmail",
+  "createUser",
+  "markVerified",
+  "replaceToken",
+  "findToken",
+  "findTokenByEmail",
+  "consumeToken",
+];
+
+export function createEmailVerification(config = {}) {
+  const {
+    adapter,
+    sendEmail,
+    baseUrl,
+    verifyPath = "/api/verify",
+    redirectPath = "/login",
+    expiresInMs = 60 * 60 * 1000,
+    resendCooldownMs = 60 * 1000,
+    minPasswordLength = 8,
+  } = config ?? {};
+
   if (!adapter || !sendEmail || !baseUrl) {
     throw new Error("verify-kit: adapter, sendEmail, dan baseUrl wajib diisi");
+  }
+  if (typeof adapter !== "object") {
+    throw new Error("verify-kit: adapter harus berupa objek");
+  }
+  for (const method of REQUIRED_ADAPTER_METHODS) {
+    if (typeof adapter[method] !== "function") {
+      throw new Error(`verify-kit: adapter harus memiliki method ${method}`);
+    }
+  }
+  if (typeof sendEmail !== "function") {
+    throw new Error("verify-kit: sendEmail harus berupa fungsi");
   }
 
   let parsedBaseUrl;
