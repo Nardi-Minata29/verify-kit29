@@ -55,27 +55,36 @@ describe("alur dasar & konfigurasi", () => {
     assert.equal(mails.length, 1);
   });
 
-  test("validasi konfigurasi awal menolak baseUrl, path, dan opsi angka tidak valid", () => {
-    const stubAdapter = {
-      findUserByEmail: async () => null,
-      createUser: async () => true,
-      markVerified: async () => true,
-      replaceToken: async () => {},
-      findToken: async () => null,
-      findTokenByEmail: async () => null,
-      consumeToken: async () => true,
-    };
+  const stubAdapter = {
+    findUserByEmail: async () => null,
+    createUser: async () => true,
+    markVerified: async () => true,
+    replaceToken: async () => {},
+    findToken: async () => null,
+    findTokenByEmail: async () => null,
+    consumeToken: async () => true,
+  };
+
+  test("validasi konfigurasi awal menolak config, adapter, dan sendEmail tidak valid", () => {
     const base = { adapter: stubAdapter, sendEmail: async () => {}, baseUrl: "http://localhost:3000" };
 
     assert.throws(() => createEmailVerification(), /verify-kit:/);
     assert.throws(() => createEmailVerification(null), /verify-kit:/);
     assert.throws(() => createEmailVerification({ ...base, sendEmail: "bukan-fungsi" }), /sendEmail/);
+    assert.throws(() => createEmailVerification({ ...base, adapter: "bukan-objek" }), /adapter harus berupa objek/);
+    assert.throws(() => createEmailVerification({ ...base, adapter: [] }), /adapter harus berupa objek/);
+    assert.throws(() => createEmailVerification({ ...base, adapter: () => {} }), /adapter harus berupa objek/);
+    assert.throws(() => createEmailVerification({ ...base, adapter: { ...stubAdapter, findToken: 123 } }), /findToken/);
 
     for (const method of Object.keys(stubAdapter)) {
       const incompleteAdapter = { ...stubAdapter };
       delete incompleteAdapter[method];
       assert.throws(() => createEmailVerification({ ...base, adapter: incompleteAdapter }), new RegExp(method));
     }
+  });
+
+  test("validasi konfigurasi awal menolak baseUrl, path, dan opsi angka tidak valid", () => {
+    const base = { adapter: stubAdapter, sendEmail: async () => {}, baseUrl: "http://localhost:3000" };
 
     assert.throws(() => createEmailVerification({ ...base, baseUrl: "localhost:3000" }), /baseUrl/);
     assert.throws(() => createEmailVerification({ ...base, baseUrl: "ftp://localhost:3000" }), /http:|https:/);

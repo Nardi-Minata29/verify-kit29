@@ -41,7 +41,7 @@ export function createEmailVerification(config = {}) {
   if (!adapter || !sendEmail || !baseUrl) {
     throw new Error("verify-kit: adapter, sendEmail, dan baseUrl wajib diisi");
   }
-  if (typeof adapter !== "object") {
+  if (typeof adapter !== "object" || Array.isArray(adapter)) {
     throw new Error("verify-kit: adapter harus berupa objek");
   }
   for (const method of REQUIRED_ADAPTER_METHODS) {

@@ -13,8 +13,12 @@ describe("prismaAdapter", () => {
   test("menolak instance prisma yang tidak valid saat inisialisasi", () => {
     assert.throws(() => prismaAdapter(), /instance prisma tidak valid/);
     assert.throws(() => prismaAdapter(null), /instance prisma tidak valid/);
+    assert.throws(() => prismaAdapter([]), /instance prisma tidak valid/);
     assert.throws(() => prismaAdapter({}), /instance prisma tidak valid/);
     assert.throws(() => prismaAdapter({ user: {}, verificationToken: {} }), /instance prisma tidak valid/);
+    assert.throws(() => prismaAdapter({ user: true, verificationToken: {}, $transaction: async () => {} }), /instance prisma tidak valid/);
+    assert.throws(() => prismaAdapter({ user: {}, verificationToken: "x", $transaction: async () => {} }), /instance prisma tidak valid/);
+    assert.throws(() => prismaAdapter({ user: {}, verificationToken: {}, $transaction: "bukan-fungsi" }), /instance prisma tidak valid/);
   });
 
   test("findUserByEmail memanggil user.findUnique", async () => {
@@ -57,16 +61,18 @@ describe("prismaAdapter", () => {
     );
     await assert.rejects(() => errAdapter.createUser({ email: "a@mail.com" }), /Connection lost/);
 
-    const nullErrAdapter = prismaAdapter(
-      createPrismaMock({
-        user: {
-          create: async () => {
-            throw null;
+    for (const badError of [null, undefined]) {
+      const nullErrAdapter = prismaAdapter(
+        createPrismaMock({
+          user: {
+            create: async () => {
+              throw badError;
+            },
           },
-        },
-      })
-    );
-    await assert.rejects(() => nullErrAdapter.createUser({ email: "a@mail.com" }), (err) => err === null);
+        })
+      );
+      await assert.rejects(() => nullErrAdapter.createUser({ email: "a@mail.com" }), (err) => err === badError);
+    }
   });
 
   test("markVerified mengembalikan true jika count > 0 dan false jika 0", async () => {

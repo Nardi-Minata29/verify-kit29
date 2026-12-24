@@ -1,5 +1,7 @@
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
 export function prismaAdapter(prisma) {
-  if (!prisma || !prisma.user || !prisma.verificationToken || typeof prisma.$transaction !== "function") {
+  if (!isObject(prisma) || !isObject(prisma.user) || !isObject(prisma.verificationToken) || typeof prisma.$transaction !== "function") {
     throw new Error("verify-kit: instance prisma tidak valid");
   }
 
