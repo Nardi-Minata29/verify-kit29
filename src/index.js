@@ -102,8 +102,12 @@ export function createEmailVerification(config = {}) {
       if (![name, email, password].every(isFilled)) {
         return json({ error: "invalid_request", message: "Semua kolom wajib diisi." }, 400);
       }
+      const cleanName = name.trim();
+      if (cleanName.length > 100) {
+        return json({ error: "invalid_request", message: "Nama maksimal 100 karakter." }, 400);
+      }
       const cleanEmail = email.trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      if (cleanEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         return json({ error: "invalid_email", message: "Format email tidak valid." }, 400);
       }
       // bcrypt hanya membaca 72 byte pertama
@@ -114,7 +118,7 @@ export function createEmailVerification(config = {}) {
       const created =
         !(await adapter.findUserByEmail(cleanEmail)) &&
         (await adapter.createUser({
-          name: name.trim(),
+          name: cleanName,
           email: cleanEmail,
           password: await bcrypt.hash(password, 10),
         }));
@@ -144,6 +148,7 @@ export function createEmailVerification(config = {}) {
     try {
       const token = new URL(request.url).searchParams.get("token");
       if (!token) return redirect("error", "missing_token");
+      if (token.length > 256) return redirect("error", "invalid_token");
 
       const hashed = hashToken(token);
       const record = await adapter.findToken(hashed);
