@@ -8,19 +8,42 @@ const HTML_ESCAPES = {
 const escapeHtml = (value) =>
   String(value).replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
 const isFilled = (value) => typeof value === "string" && value.trim().length > 0;
+const hasControlChars = (value) => /[\x00-\x1f\x7f]/.test(value);
 
-export function nodemailerSender({ transporter, from, appName } = {}) {
+export function nodemailerSender(config = {}) {
+  const { transporter, from, appName } = config ?? {};
   if (!transporter || typeof transporter.sendMail !== "function") {
     throw new Error("verify-kit: transporter dengan method sendMail wajib diisi");
   }
   if (!isFilled(from) || !isFilled(appName)) {
     throw new Error("verify-kit: from dan appName wajib diisi");
   }
+  if (hasControlChars(from) || hasControlChars(appName)) {
+    throw new Error("verify-kit: from dan appName tidak boleh mengandung karakter baris baru atau kontrol");
+  }
 
   const safeAppName = escapeHtml(appName);
 
-  return ({ to, url }) =>
-    transporter.sendMail({
+  return async (payload = {}) => {
+    const { to, url } = payload ?? {};
+    if (!isFilled(to) || hasControlChars(to)) {
+      throw new Error("verify-kit: to wajib diisi dan tidak boleh mengandung karakter kontrol");
+    }
+    if (typeof url !== "string" || hasControlChars(url) || url !== url.trim()) {
+      throw new Error("verify-kit: url tidak valid");
+    }
+
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(url);
+    } catch {
+      throw new Error("verify-kit: url tidak valid");
+    }
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new Error("verify-kit: url harus menggunakan protokol http: atau https:");
+    }
+
+    return transporter.sendMail({
       from,
       to,
       subject: `Verifikasi email akun ${appName}`,
@@ -32,4 +55,5 @@ export function nodemailerSender({ transporter, from, appName } = {}) {
   <p style="font-size:12px;color:#666">Abaikan email ini jika kamu tidak merasa mendaftar.</p>
 </div>`,
     });
+  };
 }
