@@ -8,6 +8,7 @@ const HTML_ESCAPES = {
 const escapeHtml = (value) =>
   String(value).replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
 const isFilled = (value) => typeof value === "string" && value.trim().length > 0;
+const hasControlChars = (value) => /[\x00-\x1f\x7f]/.test(value);
 
 export function nodemailerSender(config = {}) {
   const { transporter, from, appName } = config ?? {};
@@ -17,16 +18,19 @@ export function nodemailerSender(config = {}) {
   if (!isFilled(from) || !isFilled(appName)) {
     throw new Error("verify-kit: from dan appName wajib diisi");
   }
-  if (/[\r\n]/.test(from) || /[\r\n]/.test(appName)) {
-    throw new Error("verify-kit: from dan appName tidak boleh mengandung karakter baris baru");
+  if (hasControlChars(from) || hasControlChars(appName)) {
+    throw new Error("verify-kit: from dan appName tidak boleh mengandung karakter baris baru atau kontrol");
   }
 
   const safeAppName = escapeHtml(appName);
 
-  return (payload = {}) => {
+  return async (payload = {}) => {
     const { to, url } = payload ?? {};
-    if (!isFilled(to)) {
-      throw new Error("verify-kit: to wajib diisi");
+    if (!isFilled(to) || hasControlChars(to)) {
+      throw new Error("verify-kit: to wajib diisi dan tidak boleh mengandung karakter kontrol");
+    }
+    if (typeof url !== "string" || hasControlChars(url) || url !== url.trim()) {
+      throw new Error("verify-kit: url tidak valid");
     }
 
     let parsedUrl;

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 const hashToken = (t) => createHash("sha256").update(t).digest("hex");
 const isFilled = (v) => typeof v === "string" && v.trim().length > 0;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const toTimestamp = (value) => {
   if (value instanceof Date) return value.getTime();
   if (typeof value === "number") return Number.isFinite(value) ? value : NaN;
@@ -107,7 +108,7 @@ export function createEmailVerification(config = {}) {
         return json({ error: "invalid_request", message: "Nama maksimal 100 karakter." }, 400);
       }
       const cleanEmail = email.trim().toLowerCase();
-      if (cleanEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      if (cleanEmail.length > 254 || !EMAIL_REGEX.test(cleanEmail)) {
         return json({ error: "invalid_email", message: "Format email tidak valid." }, 400);
       }
       // bcrypt hanya membaca 72 byte pertama
@@ -178,6 +179,7 @@ export function createEmailVerification(config = {}) {
         return json({ error: "invalid_request", message: "Email wajib diisi." }, 400);
       }
       const cleanEmail = email.trim().toLowerCase();
+      if (cleanEmail.length > 254 || !EMAIL_REGEX.test(cleanEmail)) return reply();
       const user = await adapter.findUserByEmail(cleanEmail);
       if (!user || user.emailVerified) return reply();
 

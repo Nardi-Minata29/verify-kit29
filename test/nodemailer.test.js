@@ -13,9 +13,10 @@ test("nodemailerSender memvalidasi parameter wajib", () => {
   assert.throws(() => nodemailerSender({ transporter, from: "a@b.com", appName: "   " }), /appName/);
   assert.throws(() => nodemailerSender({ transporter, from: "a@b.com\r\nBcc: x@y.com", appName: "App" }), /baris baru/);
   assert.throws(() => nodemailerSender({ transporter, from: "a@b.com", appName: "App\nEvil" }), /baris baru/);
+  assert.throws(() => nodemailerSender({ transporter, from: "a@b.com\0", appName: "App" }), /kontrol/);
 });
 
-test("nodemailerSender memvalidasi to dan skema url saat mengirim", () => {
+test("nodemailerSender memvalidasi to dan skema url saat mengirim", async () => {
   let called = false;
   const transporter = {
     sendMail: async () => {
@@ -24,11 +25,15 @@ test("nodemailerSender memvalidasi to dan skema url saat mengirim", () => {
   };
   const send = nodemailerSender({ transporter, from: "no-reply@example.com", appName: "App" });
 
-  assert.throws(() => send(null), /to/);
-  assert.throws(() => send({ to: "   ", url: "https://example.com/verify" }), /to/);
-  assert.throws(() => send({ to: "user@example.com", url: "bukan-url" }), /url tidak valid/);
-  assert.throws(() => send({ to: "user@example.com", url: "javascript:alert(1)" }), /http:|https:/);
-  assert.throws(() => send({ to: "user@example.com", url: "data:text/html,<script>alert(1)</script>" }), /http:|https:/);
+  await assert.rejects(() => send(null), /to/);
+  await assert.rejects(() => send({ to: "   ", url: "https://example.com/verify" }), /to/);
+  await assert.rejects(() => send({ to: "user@example.com\r\nBcc: evil@example.com", url: "https://example.com/verify" }), /kontrol/);
+  await assert.rejects(() => send({ to: "user@example.com", url: "bukan-url" }), /url tidak valid/);
+  await assert.rejects(() => send({ to: "user@example.com", url: "https://example.com/\nverify" }), /url tidak valid/);
+  await assert.rejects(() => send({ to: "user@example.com", url: " https://example.com/verify" }), /url tidak valid/);
+  await assert.rejects(() => send({ to: "user@example.com", url: { toString: () => "https://example.com/verify" } }), /url tidak valid/);
+  await assert.rejects(() => send({ to: "user@example.com", url: "javascript:alert(1)" }), /http:|https:/);
+  await assert.rejects(() => send({ to: "user@example.com", url: "data:text/html,<script>alert(1)</script>" }), /http:|https:/);
   assert.equal(called, false);
 });
 

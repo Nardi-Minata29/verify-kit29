@@ -154,6 +154,9 @@ describe("register edge cases", () => {
 
     const maxNameRes = await kit.register(post({ ...account, name: `  ${"a".repeat(100)}  ` }));
     assert.equal(maxNameRes.status, 201);
+
+    const maxEmailRes = await kit.register(post({ ...account, email: `${"a".repeat(245)}@mail.com` }));
+    assert.equal(maxEmailRes.status, 201);
   });
 
   test("sendEmail gagal tetap mengembalikan 201 dengan emailSent: false", async () => {
@@ -235,6 +238,10 @@ describe("verify & expires edge cases", () => {
     const res = await kit.verify(new Request(`http://localhost:3000/api/verify?token=${"a".repeat(257)}`));
     assert.match(res.headers.get("location"), /error=invalid_token/);
     assert.equal(findTokenCalled, false);
+
+    const maxLenRes = await kit.verify(new Request(`http://localhost:3000/api/verify?token=${"a".repeat(256)}`));
+    assert.match(maxLenRes.headers.get("location"), /error=invalid_token/);
+    assert.equal(findTokenCalled, true);
   });
 });
 
@@ -281,5 +288,18 @@ describe("resend edge cases", () => {
     const res = await kit.resend(post({ email: "a@mail.com" }));
     assert.equal(res.status, 200);
     assert.equal(mails.length, 2);
+  });
+
+  test("resend() mengabaikan email tidak valid atau > 254 karakter tanpa memanggil adapter.findUserByEmail", async () => {
+    const { kit, adapter } = setup();
+    let findUserCalled = false;
+    adapter.findUserByEmail = async () => {
+      findUserCalled = true;
+      return null;
+    };
+
+    assert.equal((await kit.resend(post({ email: "bukan-email" }))).status, 200);
+    assert.equal((await kit.resend(post({ email: `${"a".repeat(246)}@mail.com` }))).status, 200);
+    assert.equal(findUserCalled, false);
   });
 });
