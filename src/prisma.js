@@ -39,6 +39,9 @@ export function prismaAdapter(prisma) {
       return count === 1;
     },
     async deleteExpiredTokens(now = new Date()) {
+      if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
+        throw new Error("verify-kit: now harus berupa Date yang valid");
+      }
       const { count } = await prisma.verificationToken.deleteMany({
         where: { expires: { lt: now } },
       });

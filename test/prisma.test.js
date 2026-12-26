@@ -166,7 +166,18 @@ describe("prismaAdapter", () => {
     assert.equal(await adapter.deleteExpiredTokens(now), 3);
     assert.deepEqual(receivedArgs, { where: { expires: { lt: now } } });
 
+    const before = Date.now();
     assert.equal(await adapter.deleteExpiredTokens(), 3);
+    const after = Date.now();
     assert.ok(receivedArgs.where.expires.lt instanceof Date);
+    assert.ok(receivedArgs.where.expires.lt.getTime() >= before);
+    assert.ok(receivedArgs.where.expires.lt.getTime() <= after);
+
+    for (const invalidNow of [null, new Date("invalid"), Date.now(), "2026-01-01"]) {
+      await assert.rejects(
+        () => adapter.deleteExpiredTokens(invalidNow),
+        /verify-kit: now harus berupa Date yang valid/
+      );
+    }
   });
 });

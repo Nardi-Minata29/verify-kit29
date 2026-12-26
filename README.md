@@ -94,6 +94,7 @@ model VerificationToken {
   expires    DateTime
 
   @@index([identifier])
+  @@index([expires])
 }
 ```
 
