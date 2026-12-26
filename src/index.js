@@ -153,8 +153,15 @@ export function createEmailVerification(config = {}) {
 
       const hashed = hashToken(token);
       const record = await adapter.findToken(hashed);
-      const expiresAt = record ? toTimestamp(record.expires) : NaN;
-      if (!record || Number.isNaN(expiresAt) || expiresAt < Date.now()) {
+      if (!record) return redirect("error", "invalid_token");
+
+      const expiresAt = toTimestamp(record.expires);
+      if (Number.isNaN(expiresAt) || expiresAt < Date.now()) {
+        try {
+          await adapter.consumeToken(hashed);
+        } catch (error) {
+          console.error("verify-kit: gagal hapus token kedaluwarsa", error);
+        }
         return redirect("error", "invalid_token");
       }
 

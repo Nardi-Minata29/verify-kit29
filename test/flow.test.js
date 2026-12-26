@@ -210,6 +210,7 @@ describe("verify & expires edge cases", () => {
       tokens.set(tokenKey, { identifier: "a@mail.com", expires: badExpires });
       const res = await kit.verify(new Request(mails[0].url));
       assert.match(res.headers.get("location"), /error=invalid_token/);
+      assert.equal(tokens.has(tokenKey), false);
     }
   });
 
@@ -242,6 +243,30 @@ describe("verify & expires edge cases", () => {
     const maxLenRes = await kit.verify(new Request(`http://localhost:3000/api/verify?token=${"a".repeat(256)}`));
     assert.match(maxLenRes.headers.get("location"), /error=invalid_token/);
     assert.equal(findTokenCalled, true);
+  });
+
+  test("verify() tidak memanggil consumeToken saat token tidak ada dan tetap redirect invalid_token jika cleanup gagal", async () => {
+    const { kit, tokens, mails, adapter } = setup();
+    let consumeCalled = false;
+    const originalConsume = adapter.consumeToken;
+    adapter.consumeToken = async (t) => {
+      consumeCalled = true;
+      return originalConsume(t);
+    };
+
+    const unknownRes = await kit.verify(new Request("http://localhost:3000/api/verify?token=tidak-ada"));
+    assert.match(unknownRes.headers.get("location"), /error=invalid_token/);
+    assert.equal(consumeCalled, false);
+
+    await kit.register(post(account));
+    const tokenKey = [...tokens.keys()][0];
+    tokens.set(tokenKey, { identifier: "a@mail.com", expires: new Date(Date.now() - 1000) });
+    adapter.consumeToken = async () => {
+      throw new Error("Cleanup failed");
+    };
+
+    const expiredRes = await kit.verify(new Request(mails[0].url));
+    assert.match(expiredRes.headers.get("location"), /error=invalid_token/);
   });
 });
 

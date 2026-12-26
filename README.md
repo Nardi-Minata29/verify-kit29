@@ -94,7 +94,17 @@ model VerificationToken {
   expires    DateTime
 
   @@index([identifier])
+  @@index([expires])
 }
+```
+
+## Pembersihan Token Kedaluwarsa
+
+Token kedaluwarsa yang diakses melalui `verify()` akan otomatis dihapus dari penyimpanan. Untuk membersihkan token milik user yang tidak pernah membuka tautan verifikasi (misalnya lewat cron job), gunakan `deleteExpiredTokens` pada `prismaAdapter`:
+
+```js
+const adapter = prismaAdapter(prisma);
+const deletedCount = await adapter.deleteExpiredTokens(); // opsional: deleteExpiredTokens(new Date())
 ```
 
 ## Catatan
