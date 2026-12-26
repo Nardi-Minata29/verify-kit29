@@ -210,6 +210,7 @@ describe("verify & expires edge cases", () => {
       tokens.set(tokenKey, { identifier: "a@mail.com", expires: badExpires });
       const res = await kit.verify(new Request(mails[0].url));
       assert.match(res.headers.get("location"), /error=invalid_token/);
+      assert.equal(tokens.has(tokenKey), false);
     }
   });
 

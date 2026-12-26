@@ -148,4 +148,25 @@ describe("prismaAdapter", () => {
     count = 0;
     assert.equal(await adapter.consumeToken("hashed"), false);
   });
+
+  test("deleteExpiredTokens memanggil deleteMany dengan expires lt dan mengembalikan count", async () => {
+    let receivedArgs;
+    const adapter = prismaAdapter(
+      createPrismaMock({
+        verificationToken: {
+          deleteMany: async (a) => {
+            receivedArgs = a;
+            return { count: 3 };
+          },
+        },
+      })
+    );
+
+    const now = new Date("2026-01-01T00:00:00.000Z");
+    assert.equal(await adapter.deleteExpiredTokens(now), 3);
+    assert.deepEqual(receivedArgs, { where: { expires: { lt: now } } });
+
+    assert.equal(await adapter.deleteExpiredTokens(), 3);
+    assert.ok(receivedArgs.where.expires.lt instanceof Date);
+  });
 });

@@ -38,5 +38,11 @@ export function prismaAdapter(prisma) {
       const { count } = await prisma.verificationToken.deleteMany({ where: { token } });
       return count === 1;
     },
+    async deleteExpiredTokens(now = new Date()) {
+      const { count } = await prisma.verificationToken.deleteMany({
+        where: { expires: { lt: now } },
+      });
+      return count;
+    },
   };
 }
