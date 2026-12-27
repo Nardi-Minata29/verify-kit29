@@ -4,9 +4,8 @@ export interface VerificationTokenRecord {
 }
 
 export interface UserRecord {
-  email: string;
+  email?: string;
   emailVerified?: Date | string | number | boolean | null;
-  [key: string]: unknown;
 }
 
 export interface CreateUserData {
@@ -30,7 +29,7 @@ export interface SendEmailPayload {
   url: string;
 }
 
-export type SendEmailFn = (payload: SendEmailPayload) => Promise<unknown> | unknown;
+export type SendEmailFn = (payload: SendEmailPayload) => unknown;
 
 export interface EmailVerificationOptions {
   adapter: EmailVerificationAdapter;

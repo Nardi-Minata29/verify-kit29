@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Register + verifikasi email untuk Next.js",
   "type": "module",
+  "types": "./src/index.d.ts",
   "exports": {
     ".": {
       "types": "./src/index.d.ts",

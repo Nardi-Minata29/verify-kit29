@@ -1,4 +1,4 @@
-import type { SendEmailFn } from "./index.js";
+import type { SendEmailPayload } from "./index.js";
 
 export interface NodemailerMailOptions {
   from: string;
@@ -9,7 +9,7 @@ export interface NodemailerMailOptions {
 }
 
 export interface NodemailerTransporterLike {
-  sendMail(mailOptions: NodemailerMailOptions): Promise<unknown> | unknown;
+  sendMail(mailOptions: NodemailerMailOptions): unknown;
 }
 
 export interface NodemailerSenderOptions {
@@ -18,4 +18,6 @@ export interface NodemailerSenderOptions {
   appName: string;
 }
 
-export function nodemailerSender(config: NodemailerSenderOptions): SendEmailFn;
+export function nodemailerSender(
+  config: NodemailerSenderOptions
+): (payload: SendEmailPayload) => Promise<unknown>;

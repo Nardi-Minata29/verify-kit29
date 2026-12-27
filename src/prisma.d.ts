@@ -1,22 +1,46 @@
-import type { EmailVerificationAdapter } from "./index.js";
+import type {
+  CreateUserData,
+  EmailVerificationAdapter,
+  UserRecord,
+  VerificationTokenRecord,
+} from "./index.js";
 
 export interface PrismaVerificationAdapter extends EmailVerificationAdapter {
   deleteExpiredTokens(now?: Date): Promise<number>;
 }
 
+export interface PrismaVerificationTokenWhere {
+  identifier?: string;
+  token?: string;
+  expires?: { lt: Date };
+}
+
 export interface PrismaClientLike {
   user: {
-    findUnique(args: { where: { email: string } }): Promise<any>;
-    create(args: { data: { name: string; email: string; password: string } }): Promise<any>;
-    updateMany(args: { where: { email: string }; data: { emailVerified: Date } }): Promise<{ count: number }>;
+    findUnique(args: { where: { email: string } }): Promise<UserRecord | null>;
+    create(args: { data: CreateUserData }): Promise<unknown>;
+    updateMany(args: {
+      where: { email: string };
+      data: { emailVerified: Date };
+    }): Promise<{ count: number }>;
   };
   verificationToken: {
-    findUnique(args: { where: { token: string } }): Promise<any>;
-    findFirst(args: { where: { identifier: string }; orderBy: { expires: "desc" | "asc" } }): Promise<any>;
-    create(args: { data: { identifier: string; token: string; expires: Date } }): any;
-    deleteMany(args: { where: Record<string, any> }): any;
+    findUnique(args: {
+      where: { token: string };
+    }): Promise<VerificationTokenRecord | null>;
+    findFirst(args: {
+      where: { identifier: string };
+      orderBy: { expires: "desc" };
+    }): Promise<VerificationTokenRecord | null>;
+    create(args: {
+      data: { identifier: string; token: string; expires: Date };
+    }): Promise<unknown>;
+    deleteMany(args: {
+      where: PrismaVerificationTokenWhere;
+    }): Promise<{ count: number }>;
   };
-  $transaction(operations: any[]): Promise<any>;
+  // Using any[] so Prisma's overloaded $transaction([PrismaPromise, ...]) remains assignable
+  $transaction(operations: any[]): Promise<unknown>;
 }
 
 export function prismaAdapter(prisma: PrismaClientLike): PrismaVerificationAdapter;

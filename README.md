@@ -28,7 +28,7 @@ export const verifier = createEmailVerification({
     appName: "CuyAnimeList",
   }),
   baseUrl: process.env.NEXT_PUBLIC_APP_URL,
-  verifyPath: "/api/v1/verify",
+  verifyPath: "/api/verify",
 });
 ```
 

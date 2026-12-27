@@ -142,14 +142,18 @@ describe("register edge cases", () => {
   });
 
   test("menerima password tepat 72 byte UTF-8", async () => {
-    const { kit } = setup();
+    const { kit, users } = setup();
 
     const ascii72 = await kit.register(post({ name: "A", email: "ascii72@mail.com", password: "a".repeat(72) }));
     assert.equal(ascii72.status, 201);
+    assert.equal((await ascii72.json()).emailSent, true);
+    assert.ok(users.has("ascii72@mail.com"));
 
     // 18 emoji x 4 byte = 72 byte UTF-8
     const emoji72 = await kit.register(post({ name: "B", email: "emoji72@mail.com", password: "🔒".repeat(18) }));
     assert.equal(emoji72.status, 201);
+    assert.equal((await emoji72.json()).emailSent, true);
+    assert.ok(users.has("emoji72@mail.com"));
   });
 
   test("menolak name dan email yang melebihi batas panjang dengan 400", async () => {
