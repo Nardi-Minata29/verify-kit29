@@ -141,6 +141,21 @@ describe("register edge cases", () => {
     assert.equal((await kit.register(post({ ...account, password: "🔒".repeat(19) }))).status, 400);
   });
 
+  test("menerima password tepat 72 byte UTF-8", async () => {
+    const { kit, users } = setup();
+
+    const ascii72 = await kit.register(post({ name: "A", email: "ascii72@mail.com", password: "a".repeat(72) }));
+    assert.equal(ascii72.status, 201);
+    assert.equal((await ascii72.json()).emailSent, true);
+    assert.ok(users.has("ascii72@mail.com"));
+
+    // 18 emoji x 4 byte = 72 byte UTF-8
+    const emoji72 = await kit.register(post({ name: "B", email: "emoji72@mail.com", password: "🔒".repeat(18) }));
+    assert.equal(emoji72.status, 201);
+    assert.equal((await emoji72.json()).emailSent, true);
+    assert.ok(users.has("emoji72@mail.com"));
+  });
+
   test("menolak name dan email yang melebihi batas panjang dengan 400", async () => {
     const { kit } = setup();
 
@@ -326,5 +341,17 @@ describe("resend edge cases", () => {
     assert.equal((await kit.resend(post({ email: "bukan-email" }))).status, 200);
     assert.equal((await kit.resend(post({ email: `${"a".repeat(246)}@mail.com` }))).status, 200);
     assert.equal(findUserCalled, false);
+  });
+
+  test("resend() tetap mengembalikan 200 saat adapter melempar error", async () => {
+    const { kit, adapter } = setup();
+    adapter.findUserByEmail = async () => {
+      throw new Error("DB error");
+    };
+
+    const res = await kit.resend(post({ email: "a@mail.com" }));
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.message, "Jika akun belum terverifikasi, email akan dikirim.");
   });
 });

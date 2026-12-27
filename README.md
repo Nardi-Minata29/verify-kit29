@@ -28,17 +28,31 @@ export const verifier = createEmailVerification({
     appName: "CuyAnimeList",
   }),
   baseUrl: process.env.NEXT_PUBLIC_APP_URL,
-  verifyPath: "/api/v1/verify",
+  verifyPath: "/api/verify",
 });
 ```
 
 Route (masing-masing di file `route.js` sendiri):
 
+`app/api/register/route.js`
+
 ```js
 import { verifier } from "@/service/verifier";
-export const POST = verifier.register; // register
-export const GET = verifier.verify;    // verify
-export const POST = verifier.resend;   // resend
+export const POST = verifier.register;
+```
+
+`app/api/verify/route.js`
+
+```js
+import { verifier } from "@/service/verifier";
+export const GET = verifier.verify;
+```
+
+`app/api/resend/route.js`
+
+```js
+import { verifier } from "@/service/verifier";
+export const POST = verifier.resend;
 ```
 
 ## Opsi `createEmailVerification`
