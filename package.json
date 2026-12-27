@@ -4,9 +4,18 @@
   "description": "Register + verifikasi email untuk Next.js",
   "type": "module",
   "exports": {
-    ".": "./src/index.js",
-    "./prisma": "./src/prisma.js",
-    "./nodemailer": "./src/nodemailer.js"
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./prisma": {
+      "types": "./src/prisma.d.ts",
+      "default": "./src/prisma.js"
+    },
+    "./nodemailer": {
+      "types": "./src/nodemailer.d.ts",
+      "default": "./src/nodemailer.js"
+    }
   },
   "files": ["src"],
   "scripts": { "test": "node --test" },
